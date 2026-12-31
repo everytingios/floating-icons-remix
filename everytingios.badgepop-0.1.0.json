@@ -1,0 +1,24 @@
+{
+  "id": "everytingios.badgepop",
+  "name": "Badge Pop",
+  "version": "0.1.0",
+  "description": "Recolor notification badges.",
+  "section": "Home Screen",
+  "prefs": [
+    {
+      "key": "color",
+      "title": "Badge color",
+      "kind": "choice",
+      "default": "Purple",
+      "options": [
+        "Purple",
+        "Gold",
+        "Blue",
+        "Green",
+        "Pink",
+        "Black"
+      ]
+    }
+  ],
+  "script": "(() => {\n  const UIColor = cls(\"UIColor\");\n  const UIView = cls(\"UIView\");\n  if (!UIColor || !UIView || !cls(\"SBIconBadgeView\")) return;\n\n  // Edit your colors here (hex, no #). Keep the list in the package prefs matching.\n  const COLORS = {\n    Purple: \"7B2FF7\", Gold: \"B8860B\", Blue: \"1565FF\",\n    Green: \"0A8F4E\", Pink: \"D6337F\", Black: \"111111\",\n  };\n\n  let on = true;\n  let painted = []; // { host, layer }\n\n  function currentColor() {\n    const hex = COLORS[String(pref(\"color\"))] ?? COLORS.Purple;\n    const n = parseInt(hex, 16);\n    return UIColor.colorWithRed_green_blue_alpha_(\n      (n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255, 1);\n  }\n  let color = currentColor();\n\n  function get(obj, key) {\n    try { return obj.valueForKey_(key); } catch { return null; }\n  }\n\n  function background(badge) {\n    return get(badge, \"backgroundView\") ??\n      badge.subviews().find(v => String(v.class()) === \"SBDarkeningImageView\");\n  }\n\n  // Cover the badge background with a colored circle/pill, keeping the number on top.\n  function paint(badge, host, old) {\n    const parent = host.isKindOfClass_(\"UIVisualEffectView\") ? host.contentView() : host;\n    const [, , w, h] = parent.bounds();\n    if (w <= 0 || h <= 0) return null;\n\n    let layer = old?.layer;\n    if (!layer) {\n      layer = UIView.alloc().initWithFrame_(parent.bounds());\n      layer.setUserInteractionEnabled_(false);\n      layer.setAutoresizingMask_(18);\n      whenGone(layer, \"removeFromSuperview\", 0);\n    }\n    layer.setFrame_(parent.bounds());\n    layer.layer().setCornerRadius_(Math.min(w, h) / 2);\n    layer.setBackgroundColor_(color);\n\n    if (!layer.superview()?.isEqual_(parent)) {\n      let text = get(badge, \"textView\");\n      while (text && !text.superview()?.isEqual_(parent)) text = text.superview();\n      if (text) parent.insertSubview_belowSubview_(layer, text);\n      else parent.addSubview_(layer);\n    }\n    return { host, layer };\n  }\n\n  function refresh() {\n    const left = painted;\n    painted = [];\n    if (on) {\n      for (const badge of views(\"SBIconBadgeView\")) {\n        if (badge.isHidden()) continue;\n        const host = background(badge);\n        if (!host || host.isEqual_(badge)) continue;\n        const i = left.findIndex(p => host.isEqual_(p.host));\n        const old = i < 0 ? null : left.splice(i, 1)[0];\n        const next = paint(badge, host, old);\n        if (next) painted.push(next);\n        else old?.layer.removeFromSuperview();\n      }\n    }\n    for (const p of left) p.layer.removeFromSuperview();\n  }\n\n  function apply() {\n    color = currentColor();\n    refresh();\n  }\n\n  let stop = every(3, refresh);\n  onPrefs(apply);\n  onSwitch(state => {\n    on = state;\n    apply();\n    if (on && !stop) stop = every(3, refresh);\n    if (!on && stop) { stop(); stop = null; }\n  });\n  apply();\n})();\n"
+}
