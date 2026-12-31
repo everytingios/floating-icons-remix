@@ -78,7 +78,8 @@
         // Copy the badge's size, and round the corners.
         main(g, "setValue:forKey:", main(layer, "valueForKey:", ns("bounds")), ns("frame"));
         main(g, "setValue:forKey:", main(cls("NSDecimalNumber"), "decimalNumberWithString:", ns("13")), ns("cornerRadius"));
-        main(layer, "addSublayer:", g);
+        // Index 0 keeps it behind the number.
+        main(layer, "insertSublayer:atIndex:", g, 0);
         gradients++;
     }
     var badgeClass = cls("SBIconBadgeView");
