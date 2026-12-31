@@ -10,6 +10,15 @@
       "author": "@everytingios",
       "symbol": "wind",
       "scriptURL": "https://raw.githubusercontent.com/everytingios/floating-icons-remix/main/floating_icons_combined.js"
+    },
+    {
+      "id": "everytingios.badge-pop",
+      "name": "Badge Pop",
+      "description": "Change the color of Home Screen notification badges.",
+      "version": "1.0",
+      "author": "@everytingios",
+      "symbol": "app.badge",
+      "scriptURL": "https://raw.githubusercontent.com/everytingios/floating-icons-remix/main/badge_pop.js"
     }
   ]
 }
