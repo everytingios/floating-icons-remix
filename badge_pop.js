@@ -1,105 +1,151 @@
 // badge_pop.js
-// @param: slider | badgeOn | Badge Pop On/Off | 1.0 | 0.0-1.0
 // @param: color | startColor | Start Color | #7B2FF7
 // @param: color | endColor | End Color | #1565FF
-//
-// Same color on both wheels = solid color.
+// Experimental test for Cyanide QuickLoader. Recolors the notification badges that are loaded now.
 
 (function () {
     "use strict";
-    var NAME = "badgepop";
-    function say(t) { try { log("[Badge Pop] " + t); } catch (_) {} }
-    function exists(v) {
-        return !(v === null || v === undefined || v === 0 || v === "" || v === "0" || v === "0x0");
-    }
+
+    var TAG = "[Badge Pop] ";
+    var MAX_VIEWS = 8000; // safety limit for the search
+
+    function say(t) { try { log(TAG + t); } catch (_) {} }
+    function ok(v) { return !(v === null || v === undefined || v === 0 || v === false || v === "" || v === "0" || v === "0x0"); }
     function cls(n) { try { return r_class(n); } catch (_) { return 0; } }
-    function ns(t) { try { return r_nsstr(String(t)); } catch (_) { return 0; } }
-    function send(o, sel, a, b) {
-        if (!exists(o)) return 0;
-        try { return r_msg2_main(o, sel, a || 0, b || 0, 0, 0); } catch (_) { return 0; }
+    function ns(s) { try { return r_nsstr(String(s)); } catch (_) { return 0; } }
+    function msg(o, s, a, b) {
+        if (!ok(o)) return 0;
+        try { return r_msg2(o, s, a || 0, b || 0, 0, 0); } catch (_) { return 0; }
     }
-    function yes(v) { return (Number(v) & 1) === 1; }
-    function count(a) { return Number(send(a, "count")) || 0; }
-    function item(a, i) { return send(a, "objectAtIndex:", i); }
-    function num(v) { return send(cls("NSDecimalNumber"), "decimalNumberWithString:", ns(v)); }
+    function main(o, s, a, b) {
+        if (!ok(o)) return 0;
+        try { return r_msg2_main(o, s, a || 0, b || 0, 0, 0); } catch (_) { return 0; }
+    }
+    function responds(o, s) {
+        if (!ok(o)) return false;
+        try { return typeof r_responds === "function" ? ok(r_responds(o, s)) : true; } catch (_) { return false; }
+    }
+    function get(o, s) { return responds(o, s) ? main(o, s) : 0; }
+    function children(view) {
+        var list = main(view, "subviews");
+        var count = Math.min(Number(main(list, "count")) || 0, 500);
+        var out = [];
+        for (var i = 0; i < count; i++) out.push(main(list, "objectAtIndex:", i));
+        return out;
+    }
 
-    var enabled = Number(typeof badgeOn !== "undefined" ? badgeOn : 1) >= 0.5;
-    var first = typeof startColor !== "undefined" ? startColor : "#7B2FF7";
-    var last = typeof endColor !== "undefined" ? endColor : "#1565FF";
-
-    // Turns "#RRGGBB" from the color wheel into a CGColor.
-    // A temporary view's layer does the UIColor to CGColor conversion.
-    var holders = [];
-    function cgColor(input, fallback) {
-        var hex = String(input).trim().replace("#", "");
+    function colorFromHex(input, fallback) {
+        var hex = String(input || "").trim().replace("#", "");
         if (!/^[0-9a-fA-F]{6}$/.test(hex)) hex = fallback;
-        var parts = [0, 2, 4].map(function (i) {
-            return parseInt(hex.substring(i, i + 2), 16) / 255;
-        });
-        var ci = send(cls("CIColor"), "colorWithString:", ns(parts.join(" ") + " 1"));
-        var view = send(send(cls("UIView"), "alloc"), "init");
-        send(view, "setBackgroundColor:", send(cls("UIColor"), "colorWithCIColor:", ci));
+        var parts = [0, 2, 4].map(function (i) { return parseInt(hex.substr(i, 2), 16) / 255; });
+        var ci = msg(cls("CIColor"), "colorWithString:", ns(parts.join(" ") + " 1.0"));
+        return msg(cls("UIColor"), "colorWithCIColor:", ci);
+    }
+
+    var color = colorFromHex(typeof startColor !== "undefined" ? startColor : "", "7B2FF7");
+    var color2 = colorFromHex(typeof endColor !== "undefined" ? endColor : "", "1565FF");
+    var NAME = "badgepop";
+
+    // A gradient layer needs CGColors. A temporary view's layer converts them.
+    var holders = [];
+    function cgColor(uiColor) {
+        var view = main(main(cls("UIView"), "alloc"), "init");
+        main(view, "setBackgroundColor:", uiColor);
         holders.push(view);
-        return send(send(view, "layer"), "backgroundColor");
+        return main(main(view, "layer"), "backgroundColor");
     }
-    var startCG = cgColor(first, "7B2FF7");
-    var endCG = cgColor(last, "1565FF");
+    var startCG = cgColor(color);
+    var endCG = cgColor(color2);
+    var gradients = 0;
 
-    var badgeClass = cls("SBIconBadgeView");
-    var backClass = cls("SBDarkeningImageView");
-
-    function background(badge) {
-        var subs = send(badge, "subviews");
-        for (var i = 0; i < count(subs); i++) {
-            if (yes(send(item(subs, i), "isKindOfClass:", backClass))) return item(subs, i);
-        }
-        return 0;
-    }
-
-    function paint(view) {
-        var layer = send(view, "layer");
-        if (!exists(layer)) return false;
-
-        // Remove the old gradient first.
-        var subs = send(layer, "sublayers");
-        for (var i = count(subs) - 1; i >= 0; i--) {
-            var old = item(subs, i);
-            if (yes(send(send(old, "name"), "isEqualToString:", ns(NAME)))) {
-                send(old, "removeFromSuperlayer");
+    function addGradient(background) {
+        var layer = main(background, "layer");
+        if (!ok(layer) || !ok(startCG) || !ok(endCG)) return;
+        // Remove the gradient from an earlier run.
+        var subs = main(layer, "sublayers");
+        for (var i = (Number(main(subs, "count")) || 0) - 1; i >= 0; i--) {
+            var old = main(subs, "objectAtIndex:", i);
+            if (Number(main(main(old, "name"), "isEqualToString:", ns(NAME))) & 1) {
+                main(old, "removeFromSuperlayer");
             }
         }
-        if (!enabled) return true;
-        if (!exists(startCG) || !exists(endCG)) return false;
+        var list = main(cls("NSMutableArray"), "array");
+        main(list, "addObject:", startCG);
+        main(list, "addObject:", endCG);
+        var g = main(cls("CAGradientLayer"), "layer");
+        main(g, "setName:", ns(NAME));
+        main(g, "setColors:", list);
+        // Copy the badge's size, and round the corners.
+        main(g, "setValue:forKey:", main(layer, "valueForKey:", ns("bounds")), ns("frame"));
+        main(g, "setValue:forKey:", main(cls("NSDecimalNumber"), "decimalNumberWithString:", ns("13")), ns("cornerRadius"));
+        main(layer, "addSublayer:", g);
+        gradients++;
+    }
+    var badgeClass = cls("SBIconBadgeView");
+    var imageClass = cls("UIImageView");
+    if (!ok(color) || !ok(badgeClass)) {
+        say("ERROR: could not create the color or find the badge class.");
+        return;
+    }
 
-        var colors = send(cls("NSMutableArray"), "array");
-        send(colors, "addObject:", startCG);
-        send(colors, "addObject:", endCG);
-
-        var g = send(cls("CAGradientLayer"), "layer");
-        send(g, "setName:", ns(NAME));
-        send(g, "setColors:", colors);
-        send(g, "setValue:forKey:", send(layer, "valueForKey:", ns("bounds")), ns("frame"));
-        send(g, "setValue:forKey:", num(12), ns("cornerRadius"));
-        send(layer, "insertSublayer:atIndex:", g, 0);
+    function paint(badge) {
+        // The badge background is expected to be the first subview.
+        var background = children(badge)[0];
+        if (!ok(background)) return false;
+        var image = ok(main(background, "isKindOfClass:", imageClass)) ? main(background, "image") : 0;
+        if (ok(image)) {
+            // 2 = template image, so it takes the tint color and keeps its shape.
+            main(background, "setImage:", main(image, "imageWithRenderingMode:", 2));
+            main(background, "setTintColor:", color);
+        } else {
+            main(background, "setBackgroundColor:", color);
+        }
+        addGradient(background);
         return true;
     }
 
-    var painted = 0, visited = 0;
-    function walk(view) {
-        if (!exists(view) || visited++ > 4000) return;
-        if (yes(send(view, "isKindOfClass:", badgeClass))) {
-            var back = background(view);
-            if (exists(back) && paint(back)) painted++;
-            return;
+    var manager = msg(msg(cls("SBIconController"), "sharedInstance"), "iconManager");
+    var controller = responds(manager, "rootFolderController") ? msg(manager, "rootFolderController") : 0;
+    var rootView = get(controller, "rootFolderView") || get(controller, "folderView");
+    var dock = responds(manager, "dockListView") ? msg(manager, "dockListView") : 0;
+
+    // Start from every place badges might be: all windows, the root view and the dock.
+    // The App Library has its own view controller, so search it first.
+    var libraryController = get(controller, "trailingCustomViewController");
+    var library = get(libraryController, "view");
+    var libraryView = get(rootView, "trailingCustomView");
+    say(ok(library) || ok(libraryView) ? "Found the App Library." : "App Library view not found.");
+    var queue = [get(rootView, "window"), rootView, dock];
+    var app = msg(cls("UIApplication"), "sharedApplication");
+    var windows = get(app, "windows");
+    var total = Math.min(Number(main(windows, "count")) || 0, 30);
+    for (var w = 0; w < total; w++) queue.push(main(windows, "objectAtIndex:", w));
+    queue = queue.filter(ok);
+
+    say("Searching for badges...");
+    var seen = {}, found = 0, painted = 0, checked = 0;
+    function search(roots) {
+        var list = roots.filter(ok);
+        for (var i = 0; i < list.length && checked < MAX_VIEWS; i++) {
+            var view = list[i];
+            if (seen[String(view)]) continue;
+            seen[String(view)] = true;
+            checked++;
+            if (ok(main(view, "isKindOfClass:", badgeClass))) {
+                found++;
+                if (paint(view)) painted++;
+                continue;
+            }
+            Array.prototype.push.apply(list, children(view).filter(ok));
         }
-        var subs = send(view, "subviews");
-        for (var i = 0; i < count(subs); i++) walk(item(subs, i));
     }
 
-    var windows = send(send(cls("UIApplication"), "sharedApplication"), "windows");
-    for (var w = 0; w < count(windows); w++) walk(item(windows, w));
+    // App Library on its own first, so the Log shows what was found inside it.
+    search([library, libraryView]);
+    say("App Library: checked " + checked + " views, found " + found + " badges.");
+    search(queue);
 
-    holders.forEach(function (v) { send(v, "release"); });
-
-    say("Checked " + visited + " views, updated " + painted + " badge(s).");
+    if (checked >= MAX_VIEWS) say("Stopped at the view limit; some badges may be missed.");
+    say("Total: checked " + checked + " views, found " + found + " badges, recolored " + painted + ", gradients " + gradients + ".");
+    holders.forEach(function (v) { main(v, "release"); });
 })();
