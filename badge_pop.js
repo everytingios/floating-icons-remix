@@ -1,19 +1,13 @@
 // badge_pop.js
 // @param: slider | badgeOn | Badge Pop On/Off | 1.0 | 0.0-1.0
-// @param: slider | startColor | Start Color | 7.0 | 1.0-9.0
-// @param: slider | endColor | End Color | 6.0 | 1.0-9.0
+// @param: color | startColor | Start Color | #7B2FF7
+// @param: color | endColor | End Color | #1565FF
 //
-// COLORS: 1 Red, 2 Orange, 3 Yellow, 4 Green, 5 Teal,
-//         6 Blue, 7 Purple, 8 Pink, 9 Black
-// Same number on both sliders = solid color.
+// Same color on both wheels = solid color.
 
 (function () {
     "use strict";
     var NAME = "badgepop";
-    var COLORS = ["systemRedColor", "systemOrangeColor", "systemYellowColor",
-        "systemGreenColor", "systemTealColor", "systemBlueColor",
-        "systemPurpleColor", "systemPinkColor", "blackColor"];
-
     function say(t) { try { log("[Badge Pop] " + t); } catch (_) {} }
     function exists(v) {
         return !(v === null || v === undefined || v === 0 || v === "" || v === "0" || v === "0x0");
@@ -29,17 +23,27 @@
     function item(a, i) { return send(a, "objectAtIndex:", i); }
     function num(v) { return send(cls("NSDecimalNumber"), "decimalNumberWithString:", ns(v)); }
 
-    function pick(value, fallback) {
-        var n = Math.round(Number(value === undefined ? fallback : value));
-        return Math.min(9, Math.max(1, n || fallback));
-    }
     var enabled = Number(typeof badgeOn !== "undefined" ? badgeOn : 1) >= 0.5;
-    var first = pick(typeof startColor !== "undefined" ? startColor : undefined, 7);
-    var last = pick(typeof endColor !== "undefined" ? endColor : undefined, 6);
+    var first = typeof startColor !== "undefined" ? startColor : "#7B2FF7";
+    var last = typeof endColor !== "undefined" ? endColor : "#1565FF";
 
-    function cgColor(n) {
-        return send(send(cls("UIColor"), COLORS[n - 1]), "CGColor");
+    // Turns "#RRGGBB" from the color wheel into a CGColor.
+    // A temporary view's layer does the UIColor to CGColor conversion.
+    var holders = [];
+    function cgColor(input, fallback) {
+        var hex = String(input).trim().replace("#", "");
+        if (!/^[0-9a-fA-F]{6}$/.test(hex)) hex = fallback;
+        var parts = [0, 2, 4].map(function (i) {
+            return parseInt(hex.substring(i, i + 2), 16) / 255;
+        });
+        var ci = send(cls("CIColor"), "colorWithString:", ns(parts.join(" ") + " 1"));
+        var view = send(send(cls("UIView"), "alloc"), "init");
+        send(view, "setBackgroundColor:", send(cls("UIColor"), "colorWithCIColor:", ci));
+        holders.push(view);
+        return send(send(view, "layer"), "backgroundColor");
     }
+    var startCG = cgColor(first, "7B2FF7");
+    var endCG = cgColor(last, "1565FF");
 
     var badgeClass = cls("SBIconBadgeView");
     var backClass = cls("SBDarkeningImageView");
@@ -65,10 +69,11 @@
             }
         }
         if (!enabled) return true;
+        if (!exists(startCG) || !exists(endCG)) return false;
 
         var colors = send(cls("NSMutableArray"), "array");
-        send(colors, "addObject:", cgColor(first));
-        send(colors, "addObject:", cgColor(last));
+        send(colors, "addObject:", startCG);
+        send(colors, "addObject:", endCG);
 
         var g = send(cls("CAGradientLayer"), "layer");
         send(g, "setName:", ns(NAME));
@@ -93,6 +98,8 @@
 
     var windows = send(send(cls("UIApplication"), "sharedApplication"), "windows");
     for (var w = 0; w < count(windows); w++) walk(item(windows, w));
+
+    holders.forEach(function (v) { send(v, "release"); });
 
     say("Checked " + visited + " views, updated " + painted + " badge(s).");
 })();
