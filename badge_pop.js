@@ -104,6 +104,18 @@
         return true;
     }
 
+    // Debug: describe the first 8 badges (the App Library is searched first).
+    function yn(v) { return (Number(v) & 1) ? "yes" : "no"; }
+    function inspect(badge, n) {
+        var parts = children(badge).map(function (child, i) {
+            var isImage = Number(main(child, "isKindOfClass:", imageClass)) & 1;
+            return i + ":" + (isImage ? (ok(main(child, "image")) ? "image" : "emptyImage") : "view") +
+                (Number(main(child, "isHidden")) & 1 ? "(hidden)" : "");
+        });
+        say("DEBUG badge " + n + " onScreen=" + (ok(main(badge, "window")) ? "yes" : "no") +
+            " hidden=" + yn(main(badge, "isHidden")) + " parts=" + parts.join(", "));
+    }
+
     var manager = msg(msg(cls("SBIconController"), "sharedInstance"), "iconManager");
     var controller = responds(manager, "rootFolderController") ? msg(manager, "rootFolderController") : 0;
     var rootView = get(controller, "rootFolderView") || get(controller, "folderView");
@@ -133,6 +145,7 @@
             checked++;
             if (ok(main(view, "isKindOfClass:", badgeClass))) {
                 found++;
+                if (found <= 8) inspect(view, found);
                 if (paint(view)) painted++;
                 continue;
             }
